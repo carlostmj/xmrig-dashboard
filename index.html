@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XMRig Dashboard — Real-Time Telemetry</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            monero: '#ff6600',
+            surface: '#161b22',
+            canvas: '#0d1117',
+            borderc: '#30363d'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom Sleek Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0d1117; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 999px; border: 2px solid #0d1117; }
+    ::-webkit-scrollbar-thumb:hover { background: #ff6600; }
+    * { scrollbar-width: thin; scrollbar-color: #30363d #0d1117; }
+  </style>
+</head>
+<body class="bg-canvas text-slate-100 min-h-screen font-sans flex overflow-x-hidden">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" class="fixed inset-0 bg-black/60 z-40 hidden md:hidden"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed md:sticky top-0 left-0 z-50 h-screen w-64 bg-surface border-r border-borderc flex-shrink-0 flex flex-col justify-between transform -translate-x-full md:translate-x-0 transition-transform duration-200">
+    <div>
+      <div class="h-16 px-5 flex items-center justify-between border-b border-borderc">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-monero/15 flex items-center justify-center text-monero">
+            <i class="fa-brands fa-monero text-xl"></i>
+          </div>
+          <div>
+            <div class="font-bold text-sm tracking-tight">XMRig Panel</div>
+            <div class="text-[11px] text-slate-400" data-i18n="subtitle">Telemetria & Controle</div>
+          </div>
+        </div>
+        <button id="btnCloseMobileSidebar" class="md:hidden text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="p-3 space-y-1 text-sm">
+        <button data-view="overview" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-monero/15 text-monero font-medium cursor-pointer text-left">
+          <i class="fa-solid fa-chart-pie w-4 text-center"></i>
+          <span data-i18n="navOverview">Visão Geral</span>
+        </button>
+        <button data-view="cores" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-300 hover:bg-slate-800/70 transition cursor-pointer text-left">
+          <i class="fa-solid fa-microchip w-4 text-center"></i>
+          <span data-i18n="navCores">Núcleos CPU</span>
+        </button>
+        <button data-view="logs" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-300 hover:bg-slate-800/70 transition cursor-pointer text-left">
+          <i class="fa-solid fa-terminal w-4 text-center"></i>
+          <span data-i18n="navLogs">Logs ao Vivo</span>
+        </button>
+        <button data-view="settings" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-300 hover:bg-slate-800/70 transition cursor-pointer text-left">
+          <i class="fa-solid fa-gear w-4 text-center"></i>
+          <span data-i18n="navSettings">Configurações</span>
+        </button>
+      </nav>
+
+      <div class="px-4 pt-2">
+        <div class="bg-canvas border border-borderc rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-300"><i class="fa-solid fa-flask text-monero mr-1.5"></i><span data-i18n="demoMode">Modo Demo</span></span>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="demoToggle" class="sr-only peer" />
+              <div class="w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-monero after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-snug" data-i18n="demoDesc">Simula dados em tempo real quando o XMRig está offline.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sidebar Footer -->
+    <div class="p-4 border-t border-borderc bg-canvas/40 space-y-3">
+      <div class="text-xs space-y-1">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-200 truncate" id="sideWorker">xeon_win10</span>
+          <span id="sideAlgo" class="px-1.5 py-0.5 rounded bg-monero/15 text-monero text-[10px] font-mono">rx/0</span>
+        </div>
+        <div class="text-[11px] text-slate-400 truncate" id="sideCpu">Intel Xeon E5-2682 v4</div>
+        <div class="text-[11px] text-slate-500 truncate" id="sidePool">pool.supportxmr.com:3333</div>
+      </div>
+      <div class="pt-2.5 border-t border-borderc/80 flex items-center justify-between text-[11px]">
+        <span class="text-slate-500" data-i18n="createdBy">Criado por</span>
+        <a href="https://github.com/carlostmj" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-slate-300 hover:text-monero font-semibold transition">
+          <i class="fa-brands fa-github text-sm"></i>
+          <span>carlostmj</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Wrapper -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Navbar -->
+    <header class="h-16 bg-surface/90 backdrop-blur border-b border-borderc px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="btnToggleSidebar" class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer flex-shrink-0">
+          <i class="fa-solid fa-bars"></i>
+        </button>
+        <span id="statusDot" class="w-3 h-3 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444] flex-shrink-0"></span>
+        <div class="truncate">
+          <div class="text-sm font-bold truncate" id="navTitle">XMRig Offline</div>
+          <div class="text-[11px] text-slate-400 truncate" id="lastUpdate">--</div>
+        </div>
+      </div>
+
+      <!-- Navbar Badges & Dropdowns -->
+      <div class="flex items-center gap-1.5 sm:gap-2 text-xs font-semibold flex-shrink-0">
+        <span id="hugePagesBadge" class="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300">
+          <i class="fa-solid fa-memory mr-1.5"></i>HP: --
+        </span>
+        <span id="uptimeBadge" class="hidden xl:inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300">
+          <i class="fa-regular fa-clock mr-1.5"></i>--
+        </span>
+
+        <!-- Language Dropdown -->
+        <div class="relative dropdown-wrap">
+          <button class="dropdown-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-globe text-emerald-400"></i>
+            <span id="langLabel">PT-BR</span>
+            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
+          </button>
+          <div class="dropdown-menu hidden absolute right-0 mt-2 w-36 bg-surface border border-borderc rounded-xl shadow-xl py-1 z-40">
+            <button data-lang="pt" class="lang-opt w-full text-left px-3 py-2 hover:bg-slate-800 flex items-center justify-between"><span>Português</span><span class="text-[10px] text-slate-400">BR</span></button>
+            <button data-lang="en" class="lang-opt w-full text-left px-3 py-2 hover:bg-slate-800 flex items-center justify-between"><span>English</span><span class="text-[10px] text-slate-400">US</span></button>
+          </div>
+        </div>
+
+        <!-- Polling Dropdown -->
+        <div class="relative dropdown-wrap">
+          <button class="dropdown-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-rotate text-sky-400"></i>
+            <span id="pollLabel">2s</span>
+            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
+          </button>
+          <div class="dropdown-menu hidden absolute right-0 mt-2 w-40 bg-surface border border-borderc rounded-xl shadow-xl py-1 z-40">
+            <div class="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500" data-i18n="pollInterval">Intervalo Polling</div>
+            <button data-poll="1000" class="poll-opt w-full text-left px-3 py-1.5 hover:bg-slate-800">1s</button>
+            <button data-poll="2000" class="poll-opt w-full text-left px-3 py-1.5 hover:bg-slate-800">2s</button>
+            <button data-poll="5000" class="poll-opt w-full text-left px-3 py-1.5 hover:bg-slate-800">5s</button>
+            <button data-poll="10000" class="poll-opt w-full text-left px-3 py-1.5 hover:bg-slate-800">10s</button>
+            <div class="border-t border-borderc my-1"></div>
+            <button data-poll="0" class="poll-opt w-full text-left px-3 py-1.5 hover:bg-slate-800 text-rose-400" data-i18n="pausePolling">Pausar Polling</button>
+          </div>
+        </div>
+
+        <!-- Miner Control Dropdown -->
+        <div class="relative dropdown-wrap">
+          <button class="dropdown-btn px-2.5 py-1.5 rounded-lg bg-monero/20 hover:bg-monero/30 text-monero flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-sliders"></i>
+            <span class="hidden sm:inline" data-i18n="controlBtn">Controle</span>
+            <i class="fa-solid fa-chevron-down text-[10px]"></i>
+          </button>
+          <div class="dropdown-menu hidden absolute right-0 mt-2 w-48 bg-surface border border-borderc rounded-xl shadow-xl py-1 z-40">
+            <div class="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500" data-i18n="minerSection">Minerador</div>
+            <button id="btnPause" class="w-full text-left px-3 py-2 hover:bg-slate-800 text-amber-300"><i class="fa-solid fa-pause w-4 mr-1.5"></i><span data-i18n="pauseMiner">Pausar XMRig</span></button>
+            <button id="btnResume" class="w-full text-left px-3 py-2 hover:bg-slate-800 text-emerald-400"><i class="fa-solid fa-play w-4 mr-1.5"></i><span data-i18n="resumeMiner">Retomar XMRig</span></button>
+            <div class="border-t border-borderc my-1"></div>
+            <div class="px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500" data-i18n="dataSection">Moeda & Dados</div>
+            <button id="btnCurrency" class="w-full text-left px-3 py-2 hover:bg-slate-800 text-slate-200"><i class="fa-solid fa-coins w-4 mr-1.5 text-sky-400"></i><span data-i18n="currencyLbl">Moeda:</span> <span id="currLabel">BRL</span></button>
+            <button id="btnExportJson" class="w-full text-left px-3 py-2 hover:bg-slate-800 text-slate-200"><i class="fa-solid fa-file-export w-4 mr-1.5 text-indigo-400"></i><span data-i18n="exportJson">Exportar JSON</span></button>
+            <button id="btnClearHistory" class="w-full text-left px-3 py-2 hover:bg-slate-800 text-rose-400"><i class="fa-solid fa-trash-can w-4 mr-1.5"></i><span data-i18n="clearHistory">Limpar Histórico</span></button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="p-3 sm:p-6 flex-1">
+      <div class="max-w-[1440px] mx-auto">
+
+        <!-- VIEW 1: OVERVIEW (Clean Dashboard without Live Logs) -->
+        <div id="view-overview" class="view-pane space-y-5">
+          <!-- KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-surface border border-borderc rounded-xl p-4 hover:border-monero/40 transition">
+              <div class="text-xs uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span data-i18n="kpiHashrate">Hashrate (10s)</span>
+                <i class="fa-solid fa-gauge-high text-monero"></i>
+              </div>
+              <div id="hr10s" class="text-3xl font-bold text-monero mt-2">-- H/s</div>
+              <div class="text-xs text-slate-400 mt-1.5">
+                60s: <span id="hr60s">--</span> · Máx: <span id="hrMax">--</span>
+              </div>
+            </div>
+
+            <div class="bg-surface border border-borderc rounded-xl p-4 hover:border-emerald-500/40 transition">
+              <div class="text-xs uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span data-i18n="kpiShares">Shares (Pool)</span>
+                <i class="fa-solid fa-circle-check text-emerald-400"></i>
+              </div>
+              <div id="sharesOk" class="text-3xl font-bold text-emerald-400 mt-2">--</div>
+              <div class="text-xs text-slate-400 mt-1.5">
+                <span data-i18n="acceptLbl">Aceitação:</span> <span id="sharesPct">--%</span> · <span data-i18n="rejLbl">Rej:</span> <span id="sharesBad">0</span> · Diff: <span id="poolDiff">--</span>
+              </div>
+            </div>
+
+            <div class="bg-surface border border-borderc rounded-xl p-4 hover:border-amber-500/40 transition">
+              <div class="text-xs uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span data-i18n="kpiBalance">Saldo & Saque (0.01)</span>
+                <i class="fa-solid fa-wallet text-amber-400"></i>
+              </div>
+              <div id="poolDue" class="text-3xl font-bold mt-2">-- XMR</div>
+              <div class="h-1.5 bg-slate-800 rounded overflow-hidden mt-2">
+                <div id="payoutBar" class="h-full bg-amber-400 transition-all duration-500" style="width:0%"></div>
+              </div>
+              <div class="text-xs text-slate-400 mt-1.5">
+                <span data-i18n="paidLbl">Pago:</span> <span id="poolPaid">--</span> · Pool: <span id="poolHr">--</span>
+              </div>
+            </div>
+
+            <div class="bg-surface border border-borderc rounded-xl p-4 hover:border-sky-500/40 transition">
+              <div class="text-xs uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span data-i18n="kpiEstimate">Estimativa & Sistema</span>
+                <i class="fa-solid fa-coins text-sky-400"></i>
+              </div>
+              <div id="estDay" class="text-2xl font-bold text-sky-400 mt-2">-- XMR/dia</div>
+              <div id="estFiat" class="text-xs text-slate-300 mt-1">R$ --</div>
+              <div class="text-xs text-slate-400 mt-1">
+                RAM: <span id="sysRam">--</span> · CPU: <span id="sysCpu">--%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chart -->
+          <div class="bg-surface border border-borderc rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                <i class="fa-solid fa-chart-line text-monero mr-1.5"></i><span data-i18n="chartTitle">Histórico de Hashrate (Salvo no navegador)</span>
+              </span>
+              <span id="pointsCount" class="text-xs text-slate-500">0/120</span>
+            </div>
+            <div class="h-72 sm:h-80">
+              <canvas id="hrChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 2: CPU CORES (Enhanced Visualization + Bar Chart) -->
+        <div id="view-cores" class="view-pane hidden space-y-5">
+          <!-- Cores Summary KPIs -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-surface border border-borderc rounded-xl p-4">
+              <div class="text-xs uppercase text-slate-400" data-i18n="coresTotal">Hashrate Total CPU</div>
+              <div id="coresTotalHr" class="text-2xl font-bold text-monero mt-1">-- H/s</div>
+            </div>
+            <div class="bg-surface border border-borderc rounded-xl p-4">
+              <div class="text-xs uppercase text-slate-400" data-i18n="coresAvg">Média por Núcleo</div>
+              <div id="coresAvgHr" class="text-2xl font-bold text-sky-400 mt-1">-- H/s</div>
+            </div>
+            <div class="bg-surface border border-borderc rounded-xl p-4">
+              <div class="text-xs uppercase text-slate-400" data-i18n="coresBest">Melhor Núcleo</div>
+              <div id="coresBestHr" class="text-2xl font-bold text-emerald-400 mt-1">-- H/s</div>
+            </div>
+            <div class="bg-surface border border-borderc rounded-xl p-4">
+              <div class="text-xs uppercase text-slate-400" data-i18n="coresActive">Threads Ativos</div>
+              <div id="threadsSummary" class="text-2xl font-bold text-slate-100 mt-1">--</div>
+            </div>
+          </div>
+
+          <!-- Cores Bar Comparison Chart -->
+          <div class="bg-surface border border-borderc rounded-xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                <i class="fa-solid fa-chart-column text-monero mr-1.5"></i><span data-i18n="coresChartTitle">Comparativo em Tempo Real por Núcleo</span>
+              </span>
+              <span class="text-xs text-slate-400" id="coresSubtitle">--</span>
+            </div>
+            <div class="h-48">
+              <canvas id="coresChart"></canvas>
+            </div>
+          </div>
+
+          <!-- 16 Cores Grid (4 columns desktop, spacious cards) -->
+          <div class="bg-surface border border-borderc rounded-xl p-5">
+            <h2 class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-4">
+              <i class="fa-solid fa-microchip text-monero mr-1.5"></i><span data-i18n="coresTitle">Desempenho por Núcleo Físico</span>
+            </h2>
+            <div id="threadsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+          </div>
+        </div>
+
+        <!-- VIEW 3: FULL LOGS -->
+        <div id="view-logs" class="view-pane hidden">
+          <div class="bg-surface border border-borderc rounded-xl p-4 sm:p-5 flex flex-col h-[calc(100vh-120px)]">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 class="text-base font-bold flex items-center gap-2">
+                <i class="fa-solid fa-terminal text-emerald-400"></i>
+                <span data-i18n="logsTitle">Terminal de Logs (xmrig.log)</span>
+              </h2>
+              <div class="flex items-center gap-2">
+                <div class="relative">
+                  <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[11px] text-slate-500"></i>
+                  <input id="logFilter" type="text" data-i18n-placeholder="filterPlaceholder" placeholder="Filtrar logs..." class="bg-canvas border border-borderc rounded-lg pl-7 pr-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-monero w-44 sm:w-64" />
+                </div>
+                <button id="btnCopyLogs" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer">
+                  <i class="fa-regular fa-copy mr-1"></i><span data-i18n="copy">Copiar</span>
+                </button>
+              </div>
+            </div>
+            <pre id="logBoxFull" class="bg-canvas border border-borderc rounded-lg p-4 text-xs leading-relaxed text-slate-300 flex-1 overflow-y-auto font-mono whitespace-pre-wrap break-all">--</pre>
+          </div>
+        </div>
+
+        <!-- VIEW 4: SETTINGS & SYSTEM INFO -->
+        <div id="view-settings" class="view-pane hidden space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- Preferences with real Selectors -->
+            <div class="bg-surface border border-borderc rounded-xl p-5 space-y-4">
+              <h2 class="text-base font-bold flex items-center gap-2">
+                <i class="fa-solid fa-sliders text-monero"></i>
+                <span data-i18n="settingsTitle">Preferências do Painel</span>
+              </h2>
+
+              <div class="space-y-3 text-sm">
+                <div class="flex items-center justify-between gap-3 p-3.5 bg-canvas rounded-xl border border-borderc">
+                  <div>
+                    <div class="font-medium" data-i18n="langTitle">Idioma / Language</div>
+                    <div class="text-xs text-slate-400" data-i18n="langDesc">Selecione o idioma da interface.</div>
+                  </div>
+                  <select id="selectLang" class="bg-surface border border-borderc rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-100 focus:outline-none focus:border-monero cursor-pointer">
+                    <option value="pt">🇧🇷 Português (BR)</option>
+                    <option value="en">🇺🇸 English (US)</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-3.5 bg-canvas rounded-xl border border-borderc">
+                  <div>
+                    <div class="font-medium" data-i18n="currencyTitle">Moeda de Estimativa</div>
+                    <div class="text-xs text-slate-400" data-i18n="currencyDesc">Exibe ganhos estimados em Real ou Dólar.</div>
+                  </div>
+                  <select id="selectCurrency" class="bg-surface border border-borderc rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-100 focus:outline-none focus:border-monero cursor-pointer">
+                    <option value="BRL">BRL (R$)</option>
+                    <option value="USD">USD (US$)</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-3.5 bg-canvas rounded-xl border border-borderc">
+                  <div>
+                    <div class="font-medium" data-i18n="pollInterval">Intervalo Polling</div>
+                    <div class="text-xs text-slate-400" data-i18n="pollDesc">Frequência de atualização automática.</div>
+                  </div>
+                  <select id="selectPoll" class="bg-surface border border-borderc rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-100 focus:outline-none focus:border-monero cursor-pointer">
+                    <option value="1000">1s</option>
+                    <option value="2000">2s</option>
+                    <option value="5000">5s</option>
+                    <option value="10000">10s</option>
+                    <option value="0" data-i18n="pausePolling">Pausado</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-3.5 bg-canvas rounded-xl border border-borderc">
+                  <div>
+                    <div class="font-medium" data-i18n="demoMode">Modo Demo</div>
+                    <div class="text-xs text-slate-400" data-i18n="demoDesc">Simula dados em tempo real quando o XMRig está offline.</div>
+                  </div>
+                  <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="demoToggleSettings" class="sr-only peer" />
+                    <div class="w-10 h-5 bg-slate-700 rounded-full peer peer-checked:bg-monero after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                  </label>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-3.5 bg-canvas rounded-xl border border-borderc">
+                  <div>
+                    <div class="font-medium" data-i18n="clearHistory">Limpar Histórico</div>
+                    <div class="text-xs text-slate-400" data-i18n="clearDesc">Remove os pontos salvos do gráfico no navegador.</div>
+                  </div>
+                  <button id="btnClearSettings" class="px-3.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 text-xs font-semibold cursor-pointer" data-i18n="clearBtn">Limpar</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- System & Hardware Config -->
+            <div class="bg-surface border border-borderc rounded-xl p-5 space-y-4">
+              <h2 class="text-base font-bold flex items-center gap-2">
+                <i class="fa-solid fa-desktop text-sky-400"></i>
+                <span data-i18n="sysInfoTitle">Configurações do Sistema & Hardware</span>
+              </h2>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div class="bg-canvas border border-borderc rounded-xl p-3">
+                  <div class="text-slate-500 uppercase text-[10px]">Worker</div>
+                  <div id="infoWorker" class="font-semibold text-slate-200 mt-1 truncate">--</div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3">
+                  <div class="text-slate-500 uppercase text-[10px]">Pool</div>
+                  <div id="infoPool" class="font-semibold text-slate-200 mt-1 truncate">--</div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3 sm:col-span-2">
+                  <div class="text-slate-500 uppercase text-[10px]" data-i18n="cpuLbl">Processador</div>
+                  <div id="infoCpu" class="font-semibold text-slate-200 mt-1 truncate">--</div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3">
+                  <div class="text-slate-500 uppercase text-[10px]" data-i18n="algoLbl">Algoritmo</div>
+                  <div id="infoAlgo" class="font-semibold text-monero mt-1 font-mono">--</div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3">
+                  <div class="text-slate-500 uppercase text-[10px]">Huge Pages</div>
+                  <div id="infoHp" class="font-semibold text-emerald-400 mt-1">--</div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3 sm:col-span-2">
+                  <div class="flex justify-between text-slate-400 mb-1.5">
+                    <span class="uppercase text-[10px] text-slate-500" data-i18n="ramLbl">Memória RAM</span>
+                    <span id="infoRamText" class="font-semibold text-slate-200">--</span>
+                  </div>
+                  <div class="h-2 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="infoRamBar" class="h-full bg-sky-400 transition-all duration-300" style="width:0%"></div>
+                  </div>
+                </div>
+                <div class="bg-canvas border border-borderc rounded-xl p-3 sm:col-span-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-400">
+                  <span>Dashboard: <strong class="text-slate-200">127.0.0.1:8080</strong></span>
+                  <span>XMRig API: <strong class="text-slate-200">127.0.0.1:18088</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const I18N = {
+      pt: {
+        subtitle: 'Telemetria & Controle',
+        navOverview: 'Visão Geral',
+        navCores: 'Núcleos CPU',
+        navLogs: 'Logs ao Vivo',
+        navSettings: 'Configurações',
+        demoMode: 'Modo Demo',
+        demoDesc: 'Simula dados em tempo real quando o XMRig está offline.',
+        createdBy: 'Criado por',
+        pollInterval: 'Intervalo Polling',
+        pollDesc: 'Frequência de atualização automática.',
+        pausePolling: 'Pausar Polling',
+        controlBtn: 'Controle',
+        minerSection: 'Minerador',
+        pauseMiner: 'Pausar XMRig',
+        resumeMiner: 'Retomar XMRig',
+        dataSection: 'Moeda & Dados',
+        currencyLbl: 'Moeda:',
+        currencyTitle: 'Moeda de Estimativa',
+        currencyDesc: 'Exibe ganhos estimados em Real ou Dólar.',
+        exportJson: 'Exportar JSON',
+        clearHistory: 'Limpar Histórico',
+        kpiHashrate: 'Hashrate (10s)',
+        kpiShares: 'Shares (Pool)',
+        acceptLbl: 'Aceitação:',
+        rejLbl: 'Rej:',
+        kpiBalance: 'Saldo & Saque (0.01)',
+        paidLbl: 'Pago:',
+        kpiEstimate: 'Estimativa & Sistema',
+        chartTitle: 'Histórico de Hashrate (Salvo no navegador)',
+        coresTotal: 'Hashrate Total CPU',
+        coresAvg: 'Média por Núcleo',
+        coresBest: 'Melhor Núcleo',
+        coresActive: 'Threads Ativos',
+        coresChartTitle: 'Comparativo em Tempo Real por Núcleo',
+        coresTitle: 'Desempenho por Núcleo Físico',
+        logsTitle: 'Terminal de Logs (xmrig.log)',
+        filterPlaceholder: 'Filtrar logs...',
+        copy: 'Copiar',
+        copied: 'Copiado',
+        settingsTitle: 'Preferências do Painel',
+        langTitle: 'Idioma / Language',
+        langDesc: 'Selecione o idioma da interface.',
+        clearDesc: 'Remove os pontos salvos do gráfico no navegador.',
+        clearBtn: 'Limpar',
+        sysInfoTitle: 'Configurações do Sistema & Hardware',
+        cpuLbl: 'Processador',
+        algoLbl: 'Algoritmo',
+        ramLbl: 'Memória RAM',
+        acceptedWord: 'aceitos',
+        threadsActive: 'threads ativos',
+        offlineTitle: 'XMRig Offline',
+        offlineHint: 'Ative o Modo Demo ou inicie o xmrig.exe',
+        updatedAt: 'Atualizado às ',
+        dayUnit: 'dia',
+        monthUnit: 'mês',
+        pausedTag: ' (PAUSADO)',
+        pollingPaused: 'Pausado',
+        pointsWord: 'pontos'
+      },
+      en: {
+        subtitle: 'Telemetry & Control',
+        navOverview: 'Overview',
+        navCores: 'CPU Cores',
+        navLogs: 'Live Logs',
+        navSettings: 'Settings',
+        demoMode: 'Demo Mode',
+        demoDesc: 'Simulates real-time data when XMRig is offline.',
+        createdBy: 'Created by',
+        pollInterval: 'Polling Interval',
+        pollDesc: 'Automatic refresh frequency.',
+        pausePolling: 'Pause Polling',
+        controlBtn: 'Control',
+        minerSection: 'Miner',
+        pauseMiner: 'Pause XMRig',
+        resumeMiner: 'Resume XMRig',
+        dataSection: 'Currency & Data',
+        currencyLbl: 'Currency:',
+        currencyTitle: 'Estimate Currency',
+        currencyDesc: 'Display estimated earnings in BRL or USD.',
+        exportJson: 'Export JSON',
+        clearHistory: 'Clear History',
+        kpiHashrate: 'Hashrate (10s)',
+        kpiShares: 'Shares (Pool)',
+        acceptLbl: 'Accept:',
+        rejLbl: 'Rej:',
+        kpiBalance: 'Balance & Payout (0.01)',
+        paidLbl: 'Paid:',
+        kpiEstimate: 'Estimate & System',
+        chartTitle: 'Hashrate History (Saved in browser)',
+        coresTotal: 'Total CPU Hashrate',
+        coresAvg: 'Average per Core',
+        coresBest: 'Best Core',
+        coresActive: 'Active Threads',
+        coresChartTitle: 'Real-Time Per-Core Comparison',
+        coresTitle: 'Per-Core Physical Performance',
+        logsTitle: 'Live Log Terminal (xmrig.log)',
+        filterPlaceholder: 'Filter logs...',
+        copy: 'Copy',
+        copied: 'Copied',
+        settingsTitle: 'Dashboard Preferences',
+        langTitle: 'Language / Idioma',
+        langDesc: 'Select the interface language.',
+        clearDesc: 'Removes saved chart points from browser storage.',
+        clearBtn: 'Clear',
+        sysInfoTitle: 'System & Hardware Info',
+        cpuLbl: 'Processor',
+        algoLbl: 'Algorithm',
+        ramLbl: 'System RAM',
+        acceptedWord: 'accepted',
+        threadsActive: 'active threads',
+        offlineTitle: 'XMRig Offline',
+        offlineHint: 'Enable Demo Mode or start xmrig.exe',
+        updatedAt: 'Updated at ',
+        dayUnit: 'day',
+        monthUnit: 'mo',
+        pausedTag: ' (PAUSED)',
+        pollingPaused: 'Paused',
+        pointsWord: 'points'
+      }
+    };
+
+    const STORAGE_KEY = 'xmrig_hr_history_v1';
+    const PREFS_KEY = 'xmrig_prefs_v3';
+    const MAX_POINTS = 120;
+
+    let prefs = { pollMs: 2000, currency: 'BRL', demo: false, lang: 'pt', view: 'overview' };
+    try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch {}
+
+    let market = { difficulty: 420000000000, reward: 600000000000, usd: 446.0, brl: 2530.0 };
+    let lastHr = 0;
+    let lastSnapshot = null;
+    let allLogLines = [];
+    let lastLogSignature = '';
+    let renderedThreadCount = 0;
+    let pollTimer = null;
+
+    const t = (k) => (I18N[prefs.lang] || I18N.pt)[k] || k;
+    const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
+
+    function applyI18n() {
+      $('[data-i18n]').each(function () { $(this).text(t($(this).data('i18n'))); });
+      $('[data-i18n-placeholder]').each(function () { $(this).attr('placeholder', t($(this).data('i18n-placeholder'))); });
+      $('#langLabel').text(prefs.lang === 'pt' ? 'PT-BR' : 'EN');
+      $('#currLabel').text(prefs.currency);
+      $('#pollLabel').text(prefs.pollMs === 0 ? t('pollingPaused') : (prefs.pollMs / 1000) + 's');
+      $('#selectLang').val(prefs.lang);
+      $('#selectCurrency').val(prefs.currency);
+      $('#selectPoll').val(String(prefs.pollMs));
+      updateEstimate();
+    }
+
+    function switchView(view) {
+      prefs.view = view;
+      savePrefs();
+      $('.view-pane').addClass('hidden');
+      $(`#view-${view}`).removeClass('hidden');
+      $('.nav-tab').removeClass('bg-monero/15 text-monero font-medium').addClass('text-slate-300');
+      $(`.nav-tab[data-view="${view}"]`).addClass('bg-monero/15 text-monero font-medium').removeClass('text-slate-300');
+      closeMobileSidebar();
+    }
+
+    function openMobileSidebar() {
+      $('#sidebar').removeClass('-translate-x-full');
+      $('#sidebarBackdrop').removeClass('hidden');
+    }
+    function closeMobileSidebar() {
+      if (window.innerWidth < 768) {
+        $('#sidebar').addClass('-translate-x-full');
+        $('#sidebarBackdrop').addClass('hidden');
+      }
+    }
+
+    function loadHistory() {
+      try {
+        const p = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (Array.isArray(p.labels) && Array.isArray(p.hr10s) && Array.isArray(p.hr60s)) return p;
+      } catch {}
+      return { labels: [], hr10s: [], hr60s: [] };
+    }
+    function saveHistory(data) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          labels: data.labels.slice(-MAX_POINTS),
+          hr10s: data.datasets[0].data.slice(-MAX_POINTS),
+          hr60s: data.datasets[1].data.slice(-MAX_POINTS)
+        }));
+      } catch {}
+    }
+
+    const saved = loadHistory();
+    const chart = new Chart(document.getElementById('hrChart'), {
+      type: 'line',
+      data: {
+        labels: saved.labels,
+        datasets: [
+          { label: '10s (H/s)', data: saved.hr10s, borderColor: '#ff6600', backgroundColor: 'rgba(255,102,0,0.12)', fill: true, tension: 0.3, borderWidth: 2, pointRadius: 0 },
+          { label: '60s Avg (H/s)', data: saved.hr60s, borderColor: '#38bdf8', borderDash: [5, 5], fill: false, tension: 0.3, borderWidth: 1.5, pointRadius: 0 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 12, font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: '#64748b', maxTicksLimit: 8 }, grid: { color: 'rgba(48,54,61,0.4)' } },
+          y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(48,54,61,0.4)' } }
+        }
+      }
+    });
+
+    const coresChart = new Chart(document.getElementById('coresChart'), {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{ label: 'H/s', data: [], backgroundColor: 'rgba(255,102,0,0.75)', borderRadius: 4 }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
+          y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(48,54,61,0.4)' } }
+        }
+      }
+    });
+
+    const fmtHr = (v) => (v === null || v === undefined || isNaN(v)) ? '--' : (v >= 1000 ? (v / 1000).toFixed(2) + ' kH/s' : v.toFixed(1) + ' H/s');
+    const fmtUptime = (sec) => !sec ? '--' : `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m ${sec % 60}s`;
+
+    function updateEstimate() {
+      if (!market.difficulty || !lastHr) return;
+      const xmrDay = (lastHr * 86400 / market.difficulty) * ((market.reward || 0) / 1e12);
+      $('#estDay').text(`${xmrDay.toFixed(6)} XMR/${t('dayUnit')}`);
+      const sym = prefs.currency === 'BRL' ? 'R$' : 'US$';
+      const rate = prefs.currency === 'BRL' ? (market.brl || 0) : (market.usd || 0);
+      $('#estFiat').text(`${sym} ${(xmrDay * rate).toFixed(2)}/${t('dayUnit')} · ${sym} ${(xmrDay * rate * 30).toFixed(2)}/${t('monthUnit')}`);
+    }
+
+    function ensureThreadCards(threads) {
+      if (renderedThreadCount === threads.length) return;
+      renderedThreadCount = threads.length;
+      const html = threads.map((th, idx) => `
+        <div class="bg-canvas border border-borderc hover:border-monero/40 transition rounded-xl p-3.5">
+          <div class="flex items-center justify-between text-xs text-slate-400">
+            <span class="font-semibold text-slate-200"><span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1.5"></span>Core #${idx + 1}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono">CPU ${th.affinity ?? idx * 2}</span>
+          </div>
+          <div class="flex items-baseline justify-between mt-2 mb-2">
+            <span id="core-hr-${idx}" class="text-lg font-bold text-slate-100">-- H/s</span>
+            <span id="core-pct-${idx}" class="text-[11px] text-slate-400">--%</span>
+          </div>
+          <div class="h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="core-bar-${idx}" class="h-full bg-gradient-to-r from-monero to-amber-400 transition-all duration-300" style="width:0%"></div>
+          </div>
+        </div>`).join('');
+      $('#threadsGrid').html(html);
+    }
+
+    function buildDemoData() {
+      const threads = Array.from({ length: 16 }, (_, i) => ({ affinity: i * 2, hashrate: [365 + Math.random() * 25] }));
+      const sum10 = threads.reduce((a, b) => a + b.hashrate[0], 0);
+      return {
+        summary: {
+          xmrig: {
+            worker_id: 'xeon_win10 (DEMO)', paused: false, algo: 'rx/0',
+            uptime: Math.floor(Date.now() / 1000) % 86400, hugepages: [1184, 1184],
+            cpu: { brand: 'Intel(R) Xeon(R) CPU E5-2682 v4 @ 2.50GHz' },
+            connection: { pool: 'pool.supportxmr.com:3333', diff: 120000 },
+            hashrate: { total: [sum10, sum10 * 0.99, sum10 * 0.98], highest: 6180 },
+            results: { shares_good: 42, shares_total: 42 }
+          },
+          system: { cpuLoad: 54, usedRamMb: 4850, totalRamMb: 16384 }
+        },
+        backends: [{ type: 'cpu', threads }]
+      };
+    }
+
+    function renderMining(summaryData, backendsData) {
+      lastSnapshot = { summary: summaryData, backends: backendsData, timestamp: new Date().toISOString() };
+      const x = summaryData.xmrig, sys = summaryData.system, paused = x.paused === true;
+
+      $('#statusDot').attr('class', paused
+        ? 'w-3 h-3 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24] flex-shrink-0'
+        : 'w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399] flex-shrink-0');
+
+      const wName = (x.worker_id || 'xeon_win10') + (paused ? t('pausedTag') : '');
+      $('#navTitle').text(wName);
+      $('#sideWorker, #infoWorker').text(x.worker_id || 'xeon_win10');
+      $('#sideCpu, #infoCpu, #coresSubtitle').text(x.cpu?.brand || 'Intel Xeon E5-2682 v4');
+      $('#sideAlgo, #infoAlgo').text(x.algo || 'rx/0');
+      $('#infoPool, #sidePool').text(x.connection?.pool || 'pool.supportxmr.com:3333');
+
+      const total = x.hashrate?.total || [0, 0, 0];
+      lastHr = total[1] || total[0] || 0;
+      $('#hr10s').text(fmtHr(total[0]));
+      $('#hr60s').text(fmtHr(total[1]));
+      $('#hrMax').text(fmtHr(x.hashrate?.highest));
+      updateEstimate();
+
+      if (total[0] !== null) {
+        chart.data.labels.push(new Date().toLocaleTimeString());
+        chart.data.datasets[0].data.push(total[0] || 0);
+        chart.data.datasets[1].data.push(total[1] || 0);
+        if (chart.data.labels.length > MAX_POINTS) {
+          chart.data.labels.shift(); chart.data.datasets[0].data.shift(); chart.data.datasets[1].data.shift();
+        }
+        chart.update('none');
+        saveHistory(chart.data);
+        $('#pointsCount').text(`${chart.data.labels.length}/${MAX_POINTS} ${t('pointsWord')}`);
+      }
+
+      const good = x.results?.shares_good ?? 0, totalShares = x.results?.shares_total ?? 0;
+      $('#sharesOk').text(`${good} ${t('acceptedWord')}`);
+      $('#sharesPct').text(`${totalShares > 0 ? ((good / totalShares) * 100).toFixed(1) : '100.0'}%`);
+      $('#sharesBad').text(Math.max(0, totalShares - good));
+      $('#poolDiff').text(x.connection?.diff ?? '--');
+      $('#uptimeBadge').html(`<i class="fa-regular fa-clock mr-1.5"></i>${fmtUptime(x.uptime)}`);
+
+      const hp = x.hugepages;
+      if (Array.isArray(hp) && hp[1] > 0) {
+        const pct = Math.round((hp[0] / hp[1]) * 100);
+        const cls = pct === 100 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300';
+        $('#hugePagesBadge').attr('class', `hidden md:inline-flex items-center px-2.5 py-1.5 rounded-lg ${cls}`)
+          .html(`<i class="fa-solid fa-memory mr-1.5"></i>HP: ${pct}% (${hp[0]}/${hp[1]})`);
+        $('#infoHp').text(`${pct}% (${hp[0]}/${hp[1]})`);
+      }
+
+      if (sys) {
+        const usedGb = (sys.usedRamMb / 1024).toFixed(1), totalGb = (sys.totalRamMb / 1024).toFixed(1);
+        const ramPct = sys.totalRamMb > 0 ? Math.round((sys.usedRamMb / sys.totalRamMb) * 100) : 0;
+        $('#sysRam').text(`${usedGb}/${totalGb} GB`);
+        $('#sysCpu').text(`${sys.cpuLoad ?? '--'}%`);
+        $('#infoRamText').text(`${usedGb} / ${totalGb} GB (${ramPct}%)`);
+        $('#infoRamBar').css('width', `${ramPct}%`);
+      }
+
+      const cpuBackend = (backendsData || []).find(b => b.type === 'cpu');
+      if (cpuBackend && Array.isArray(cpuBackend.threads)) {
+        const threads = cpuBackend.threads;
+        const vals = threads.map(th => th.hashrate?.[0] || 0);
+        const sumT = vals.reduce((a, b) => a + b, 0);
+        const maxT = Math.max(...vals, 1);
+        const avgT = threads.length ? sumT / threads.length : 0;
+
+        $('#coresTotalHr').text(fmtHr(sumT));
+        $('#coresAvgHr').text(fmtHr(avgT));
+        $('#coresBestHr').text(fmtHr(maxT));
+        $('#threadsSummary').text(`${threads.length} ${t('threadsActive')}`);
+
+        ensureThreadCards(threads);
+        threads.forEach((th, idx) => {
+          const hr = th.hashrate?.[0] || 0;
+          const sharePct = sumT > 0 ? ((hr / sumT) * 100).toFixed(1) : '0.0';
+          $(`#core-hr-${idx}`).text(`${hr.toFixed(1)} H/s`);
+          $(`#core-pct-${idx}`).text(`${sharePct}%`);
+          $(`#core-bar-${idx}`).css('width', `${Math.min(100, (hr / maxT) * 100)}%`);
+        });
+
+        coresChart.data.labels = threads.map((th, i) => `C${i + 1}`);
+        coresChart.data.datasets[0].data = vals.map(v => Number(v.toFixed(1)));
+        coresChart.update('none');
+      }
+
+      $('#lastUpdate').text(t('updatedAt') + new Date().toLocaleTimeString());
+    }
+
+    async function pollMining() {
+      if (prefs.demo) {
+        const demo = buildDemoData();
+        renderMining(demo.summary, demo.backends);
+        return;
+      }
+      try {
+        const [sumRes, backRes] = await Promise.all([
+          axios.get('/api/summary', { timeout: 2500 }),
+          axios.get('/api/backends', { timeout: 2500 })
+        ]);
+        renderMining(sumRes.data, backRes.data);
+      } catch {
+        $('#statusDot').attr('class', 'w-3 h-3 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444] flex-shrink-0');
+        $('#navTitle').text(t('offlineTitle'));
+        $('#lastUpdate').text(t('offlineHint'));
+      }
+    }
+
+    async function pollPoolAndMarket() {
+      try {
+        const [poolRes, mktRes] = await Promise.all([
+          axios.get('/api/pool', { timeout: 4000 }),
+          axios.get('/api/market', { timeout: 4000 })
+        ]);
+        const p = poolRes.data;
+        if (p && p.amtDue !== undefined) {
+          const dueXmr = p.amtDue / 1e12;
+          $('#poolDue').text(dueXmr.toFixed(6) + ' XMR');
+          $('#poolPaid').text((p.amtPaid / 1e12).toFixed(6));
+          $('#poolHr').text(fmtHr(p.hash || 0));
+          $('#payoutBar').css('width', Math.min(100, (dueXmr / 0.01) * 100).toFixed(1) + '%');
+        }
+        if (mktRes.data && mktRes.data.difficulty) {
+          market = mktRes.data;
+          updateEstimate();
+        }
+      } catch {}
+    }
+
+    function renderLogs() {
+      const q = ($('#logFilter').val() || '').toLowerCase().trim();
+      const filtered = q ? allLogLines.filter(l => l.toLowerCase().includes(q)) : allLogLines;
+      const text = filtered.length ? filtered.join('\n') : '--';
+      const sig = `${filtered.length}:${text.slice(-80)}`;
+      if (sig === lastLogSignature) return;
+      lastLogSignature = sig;
+      const el = document.getElementById('logBoxFull');
+      if (el) { el.textContent = text; el.scrollTop = el.scrollHeight; }
+    }
+
+    async function pollLogs() {
+      if (prefs.demo) {
+        allLogLines = [
+          '[DEMO] * HUGE PAGES   permission granted (100%)',
+          '[DEMO] * CPU          Intel(R) Xeon(R) CPU E5-2682 v4 @ 2.50GHz',
+          '[DEMO] net      use pool pool.supportxmr.com:3333',
+          '[DEMO] cpu      READY threads 16/16 (16) huge pages 100%',
+          '[DEMO] cpu      accepted (42/0) diff 120000 (48 ms)'
+        ];
+        renderLogs();
+        return;
+      }
+      try {
+        const res = await axios.get('/api/logs', { timeout: 2500 });
+        if (res.data && Array.isArray(res.data.lines)) {
+          allLogLines = res.data.lines;
+          renderLogs();
+        }
+      } catch {}
+    }
+
+    function startPolling(ms) {
+      if (pollTimer) clearInterval(pollTimer);
+      prefs.pollMs = ms;
+      savePrefs();
+      $('#pollLabel').text(ms === 0 ? t('pollingPaused') : (ms / 1000) + 's');
+      $('#selectPoll').val(String(ms));
+      if (ms > 0) {
+        pollMining();
+        pollTimer = setInterval(pollMining, ms);
+      }
+    }
+
+    async function sendControl(method) {
+      if (prefs.demo) return alert('Demo Mode');
+      try { await axios.post('/api/control', { method }); setTimeout(pollMining, 400); }
+      catch { alert('XMRig API offline'); }
+    }
+
+    function clearChartHistory() {
+      localStorage.removeItem(STORAGE_KEY);
+      chart.data.labels = []; chart.data.datasets[0].data = []; chart.data.datasets[1].data = [];
+      chart.update();
+      $('#pointsCount').text(`0/${MAX_POINTS} ${t('pointsWord')}`);
+    }
+
+    $(function () {
+      $('#demoToggle, #demoToggleSettings').prop('checked', prefs.demo);
+      applyI18n();
+      switchView(prefs.view || 'overview');
+
+      // Dropdowns
+      $('.dropdown-btn').on('click', function (e) {
+        e.stopPropagation();
+        const menu = $(this).siblings('.dropdown-menu');
+        $('.dropdown-menu').not(menu).addClass('hidden');
+        menu.toggleClass('hidden');
+      });
+      $(document).on('click', () => $('.dropdown-menu').addClass('hidden'));
+      $(document).on('keydown', (e) => { if (e.key === 'Escape') { $('.dropdown-menu').addClass('hidden'); closeMobileSidebar(); } });
+
+      // Sidebar navigation & mobile drawer
+      $('.nav-tab').on('click', function () { switchView($(this).data('view')); });
+      $('#btnToggleSidebar').on('click', () => {
+        if (window.innerWidth < 768) {
+          $('#sidebar').hasClass('-translate-x-full') ? openMobileSidebar() : closeMobileSidebar();
+        } else {
+          $('#sidebar').toggleClass('md:hidden');
+        }
+      });
+      $('#btnCloseMobileSidebar, #sidebarBackdrop').on('click', closeMobileSidebar);
+
+      // Language selectors (navbar dropdown + settings select)
+      $('.lang-opt').on('click', function () { prefs.lang = $(this).data('lang'); savePrefs(); applyI18n(); });
+      $('#selectLang').on('change', function () { prefs.lang = $(this).val(); savePrefs(); applyI18n(); });
+
+      // Polling selectors
+      $('.poll-opt').on('click', function () { startPolling(Number($(this).data('poll'))); });
+      $('#selectPoll').on('change', function () { startPolling(Number($(this).val())); });
+
+      // Demo toggles synced
+      $('#demoToggle, #demoToggleSettings').on('change', function () {
+        prefs.demo = this.checked;
+        $('#demoToggle, #demoToggleSettings').prop('checked', prefs.demo);
+        savePrefs();
+        pollMining();
+        pollLogs();
+      });
+
+      // Currency selectors
+      $('#btnCurrency').on('click', () => {
+        prefs.currency = prefs.currency === 'BRL' ? 'USD' : 'BRL';
+        savePrefs(); applyI18n();
+      });
+      $('#selectCurrency').on('change', function () {
+        prefs.currency = $(this).val();
+        savePrefs(); applyI18n();
+      });
+
+      // Export & Clear
+      $('#btnExportJson').on('click', () => {
+        const blob = new Blob([JSON.stringify(lastSnapshot || { info: 'no data' }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `xmrig-snapshot-${Date.now()}.json`; a.click();
+      });
+      $('#btnClearHistory, #btnClearSettings').on('click', clearChartHistory);
+
+      // Control & Logs
+      $('#btnPause').on('click', () => sendControl('pause'));
+      $('#btnResume').on('click', () => sendControl('resume'));
+      $('#logFilter').on('input', () => { lastLogSignature = ''; renderLogs(); });
+      $('#btnCopyLogs').on('click', () => {
+        navigator.clipboard?.writeText($('#logBoxFull').text());
+        $('#btnCopyLogs span').text(t('copied'));
+        setTimeout(() => $('#btnCopyLogs span').text(t('copy')), 1500);
+      });
+
+      startPolling(prefs.pollMs);
+      pollPoolAndMarket();
+      pollLogs();
+      setInterval(pollLogs, 3000);
+      setInterval(pollPoolAndMarket, 30000);
+    });
+  </script>
+</body>
+</html>
